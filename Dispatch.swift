@@ -1,4 +1,5 @@
 import SwiftUI
+import Sparkle
 import Carbon
 import Security
 import ImageIO
@@ -37,6 +38,21 @@ final class ComposerPanel:NSPanel {
 
 @MainActor final class Controller:NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+    let updates = SPUStandardUpdaterController(startingUpdater:false,updaterDelegate:nil,userDriverDelegate:nil)
+    @Published var automaticChecks = false {
+        didSet {
+            if automaticChecks != updates.updater.automaticallyChecksForUpdates {
+                updates.updater.automaticallyChecksForUpdates = automaticChecks
+            }
+        }
+    }
+    func applyTheme(_ mode:String) {
+        switch mode {
+        case "Light": NSApp.appearance = NSAppearance(named:.aqua)
+        case "Dark": NSApp.appearance = NSAppearance(named:.darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
     let panel = ComposerPanel(contentRect:NSRect(x:0,y:0,width:394,height:296),
                               styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     private var anchor:NSPoint?
@@ -52,6 +68,9 @@ final class ComposerPanel:NSPanel {
     var monitor:Any?
     @Published var recording = false
     func applicationDidFinishLaunching(_ notification:Notification) {
+        applyTheme(UserDefaults.standard.string(forKey:"appearance") ?? "System")
+        updates.startUpdater()
+        automaticChecks = updates.updater.automaticallyChecksForUpdates
         do { connection = try Vault.load() } catch { warning = error.localizedDescription }
         settings = connection.isEmpty
         item.button?.image = Mark.template
@@ -177,6 +196,15 @@ final class ComposerPanel:NSPanel {
 
 struct Composer:View {
     @ObservedObject var app:Controller
+    @AppStorage("palette") private var palette = "System"
+    var ember:Bool { palette == "Ember" }
+    var accent:Color { ember ? .orange : Color(nsColor:.controlAccentColor) }
+    var surface:Color {
+        if !ember { return Color(nsColor:.textBackgroundColor) }
+        return theme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.85)
+    }
+    @AppStorage("appearance") private var appearance = "System"
+    @State private var general = false
     @State private var token = ""
     @State private var channel = ""
     @State private var draft = ""
@@ -191,11 +219,11 @@ struct Composer:View {
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Image(nsImage:Mark.template).foregroundStyle(.orange)
-                    .frame(width:36,height:36).background(Color(white:0.12),in:RoundedRectangle(cornerRadius:10))
+                Image(nsImage:Mark.template).foregroundStyle(ember ? .orange : accent)
+                    .frame(width:36,height:36).background(ember ? Color(white:0.12) : accent.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:2) {
                     Text("DISPATCH  /  TELEGRAM").font(.system(size:10,weight:.bold,design:.monospaced)).tracking(1).foregroundStyle(.secondary)
-                    Text(app.settings ? "Channel settings" : app.connection.last ?? "").font(.system(size:17,weight:.bold,design:.rounded)).lineLimit(2)
+                    Text(app.settings ? "Settings" : app.connection.last ?? "").font(.system(size:17,weight:.bold,design:.rounded)).lineLimit(2)
                 }
                 Spacer()
                 if !app.connection.isEmpty {
@@ -204,6 +232,7 @@ struct Composer:View {
                         token = ""
                         channel = ""
                         notice = ""; sent = false
+                        general = true
                         app.settings.toggle()
                         writing = !app.settings
                     } label:{ Image(systemName:app.settings ? "xmark" : "gearshape") }.buttonStyle(.plain).frame(width:28,height:28).background(.quaternary,in:Circle()).help(app.settings ? "Back to composer" : "Settings")
@@ -211,12 +240,12 @@ struct Composer:View {
             }
             TearLine()
             if app.settings { setup } else { editor }
-            if !app.warning.isEmpty { Text(app.warning).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true) }
+            if !app.warning.isEmpty { Text(app.warning).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
             if busy { ProgressView().controlSize(.small) }
         }
         .padding(16).frame(width:394).fixedSize(horizontal:false,vertical:true)
-        .background(LinearGradient(colors:[Color.orange.opacity(theme == .dark ? 0.12 : 0.10),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .background(LinearGradient(colors:[Color.orange.opacity(ember ? (theme == .dark ? 0.12 : 0.10) : 0),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
         .background(GeometryReader { proxy in
@@ -226,13 +255,19 @@ struct Composer:View {
             }
         })
         .fontDesign(.rounded)
-        .tint(.orange)
+        .tint(accent)
         .disabled(busy)
+        .onChange(of:appearance) { app.applyTheme(appearance) }
         .onChange(of:app.focus) { writing = !app.settings }
         .onDisappear { sent = false; app.stopRecording() }
     }
     var setup:some View {
         VStack(alignment:.leading,spacing:10) {
+            Picker("Settings", selection:$general) {
+                Text("Channel").tag(false)
+                Text("General").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            if !general {
             if !app.connection.isEmpty {
                 Text("Connected to " + app.connection[2]).bold()
                 Button("Disconnect",role:.destructive) {
@@ -257,7 +292,22 @@ struct Composer:View {
                     token = ""; channel = ""; app.settings = false; writing = true
                 }
             }.buttonStyle(.borderedProminent).disabled(token.isEmpty || channel.isEmpty)
-            TearLine()
+            } else {
+            HStack {
+                Text("Colors")
+                Spacer()
+                Picker("Colors",selection:$palette) {
+                    Text("System").tag("System")
+                    Text("Ember").tag("Ember")
+                }.labelsHidden().pickerStyle(.segmented).frame(width:218)
+            }
+            HStack {
+                Text("Appearance")
+                Spacer()
+                Picker("Appearance",selection:$appearance) {
+                    ForEach(["System","Light","Dark"],id:\.self) { Text($0).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width:218)
+            }
             HStack {
                 Text("Global shortcut")
                 Spacer()
@@ -270,6 +320,19 @@ struct Composer:View {
                     Label("Add to Spotlight via Shortcuts", systemImage:"magnifyingglass")
                 }
                 Text("Search for “Send with Dispatch” to open a post. Press ⌘Return to publish.").font(.caption).foregroundStyle(.secondary)
+            }
+            TearLine()
+            HStack {
+                Text("Dispatch " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).bold()
+                Spacer()
+                Button("Check for Updates…") {
+                    app.panel.orderOut(nil)
+                    NSApp.activate(ignoringOtherApps:true)
+                    app.updates.checkForUpdates(nil)
+                }
+            }
+            Toggle("Check for updates daily",isOn:$app.automaticChecks).toggleStyle(.switch).controlSize(.small)
+            Text("Checks GitHub for releases. You decide when to install. Save any draft before restarting.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Button("Quit Dispatch") { NSApp.terminate(nil) }.buttonStyle(.link)
         }.textFieldStyle(.roundedBorder)
@@ -297,8 +360,8 @@ struct Composer:View {
                     if !Task.isCancelled { withAnimation(.easeOut(duration:0.15)) { sent = false } }
                 }
                 .padding(11)
-                .background(theme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.85),in:RoundedRectangle(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:14).stroke(sent ? Color.green.opacity(0.55) : Color.orange.opacity(writing ? 0.48 : 0.16)))
+                .background(surface,in:RoundedRectangle(cornerRadius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).stroke(sent ? Color.green.opacity(0.55) : accent.opacity(writing ? 0.48 : 0.16)))
             if let photo, let preview = NSImage(data:photo) {
                 Image(nsImage:preview).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:145)
                     .background(.quaternary,in:RoundedRectangle(cornerRadius:10))
@@ -320,7 +383,7 @@ struct Composer:View {
                 ZStack {
                     Circle().stroke(.secondary.opacity(0.18),lineWidth:3)
                     Circle().trim(from:0,to:min(1,CGFloat(content.unicodeScalars.count)/(photo == nil ? 4096 : 1024)))
-                        .stroke(remaining < 0 ? Color.red : Color.orange,style:StrokeStyle(lineWidth:3,lineCap:.round)).rotationEffect(.degrees(-90))
+                        .stroke(remaining < 0 ? Color.red : accent,style:StrokeStyle(lineWidth:3,lineCap:.round)).rotationEffect(.degrees(-90))
                 }.frame(width:15,height:15)
                 Text(String(remaining)).monospacedDigit().font(.caption).foregroundStyle(remaining < 0 ? Color.red : .secondary)
                 Button {
@@ -333,7 +396,7 @@ struct Composer:View {
                         NSAccessibility.post(element:app.panel.contentViewController!.view,notification:.announcementRequested,userInfo:[.announcement:"Sent to " + c[2],.priority:NSAccessibilityPriorityLevel.high.rawValue])
                     }
                 } label:{ HStack(spacing:6) { Text(busy ? "Sending…" : "Send"); Image(systemName:"arrow.up.right") } }
-                .keyboardShortcut(.return,modifiers:.command).buttonStyle(LaunchButton()).help("Publish to channel (⌘Return)")
+                .keyboardShortcut(.return,modifiers:.command).modifier(SendStyle(ember:ember)).help("Publish to channel (⌘Return)")
                 .disabled(remaining < 0 || (content.isEmpty && photo == nil))
             }.buttonStyle(.borderless)
         }.onChange(of:draft) { if !draft.isEmpty { sent = false; notice = "" } }

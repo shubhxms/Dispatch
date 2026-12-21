@@ -8,7 +8,13 @@ A native macOS menu bar composer for one broadcast channel. Open it with **Optio
 
 Requires macOS 14 or later on Apple silicon or Intel. Download [Dispatch-universal.zip](https://github.com/shubhxms/Dispatch/releases/latest/download/Dispatch-universal.zip), unzip it, drag Dispatch to Applications and open it. Look in the menu bar for the D with a right arrow.
 
-Local builds use an ad hoc signature. macOS may block downloaded copies. If you trust the source, build locally using the steps below. No package manager or external libraries are needed.
+Local builds use an ad hoc signature. macOS may block downloaded copies. If you trust the source, build locally using the steps below. The build script fetches a checksum-pinned copy of [Sparkle](https://sparkle-project.org/).
+
+## Appearance and updates
+
+In **Settings → General**, choose **System** to use your macOS accent and native control colors, or **Ember** for warm orange highlights. Both support **System**, **Light** and **Dark** appearance independently.
+
+Users on 1.2.1 or earlier need to replace the app manually once. Save your draft and quit before replacing it. From 1.3 onward, use **Check for Updates** or enable optional daily checks. Sparkle checks the public GitHub release feed, verifies the signed feed and download, and asks before installing. Updates restart Dispatch. Save any draft first. The updater does not receive Telegram credentials or drafts.
 
 ## Connect once
 
@@ -23,7 +29,7 @@ The global shortcut opens the composer on the screen under the pointer, includin
 
 ## Spotlight
 
-Open Dispatch settings and click **Add to Spotlight via Shortcuts**, then approve **Add Shortcut** in Shortcuts. Press Command + Space, search for **Send with Dispatch**, and press Return. The action opens Dispatch with your draft intact. Write your post and press Command + Return to publish. No token or message passes through Shortcuts. Opening Dispatch itself through Spotlight also opens the composer.
+Open **Settings → General** and click **Add to Spotlight via Shortcuts**, then approve **Add Shortcut** in Shortcuts. Press Command + Space, search for **Send with Dispatch**, and press Return. The action opens Dispatch with your draft intact. Write your post and press Command + Return to publish. No token or message passes through Shortcuts. Opening Dispatch itself through Spotlight also opens the composer.
 
 The bundled shortcut opens only the dispatchcomposer://compose URL. To regenerate it, run `plutil -convert binary1 -o build/unsigned.shortcut Spotlight.plist` then `shortcuts sign --mode anyone --input build/unsigned.shortcut --output "Send with Dispatch.shortcut"`.
 
@@ -31,10 +37,16 @@ The bundled shortcut opens only the dispatchcomposer://compose URL. To regenerat
 
 Paste links directly into the text. Choose a photo or use the clipboard button to paste an image. Dispatch sends one still JPEG, resized to at most 2560 pixels on its longest edge. The counter switches from 4096 for text to 1024 for a photo caption. Sending publishes immediately. If the network drops, check the channel before retrying.
 
-The token and channel are stored together in macOS Keychain. Drafts stay in memory until sent or quit. Disconnect removes the saved connection. Revoke exposed tokens in BotFather. Dispatch talks directly to the [Telegram Bot API](https://core.telegram.org/bots/api) and has no analytics or background polling. This is an independent client.
+The token and channel are stored together in macOS Keychain. Drafts stay in memory until sent or quit. Disconnect removes the saved connection. Revoke exposed tokens in BotFather. Dispatch talks directly to the [Telegram Bot API](https://core.telegram.org/bots/api) and has no analytics or Telegram polling. This is an independent client.
 
 ## Build and release
 
-With recent Xcode Command Line Tools installed, run `./build.sh` from the project directory. Open `build/Dispatch.app`. The universal release archive is `build/Dispatch-universal.zip`. Upload the ZIP as a GitHub Release asset. GitHub's automatic source archives contain no app.
+With recent Xcode Command Line Tools installed, run `./build.sh` from the project directory. Open `build/Dispatch.app`. The universal release archive is `build/Dispatch-universal.zip`. Ad hoc builds do not enable hardened runtime library validation because they have no Team ID. For Developer ID builds, set IDENTITY to your signing identity and notarize and staple the app before creating the final ZIP.
 
-For public distribution, set the IDENTITY environment variable to your Developer ID Application identity before building. Submit the ZIP with `xcrun notarytool submit build/Dispatch-universal.zip --keychain-profile PROFILE --wait`. After acceptance run `xcrun stapler staple build/Dispatch.app`, then package the stapled copy with `ditto -c -k --keepParent build/Dispatch.app build/Dispatch-notarized.zip`. Publish that ZIP instead.
+### Maintainer release checklist
+
+1. Increment both version fields in Info.plist and run `./build.sh`. Keep the existing bundle ID, feed URL and update public key.
+2. Run `./sign-release.sh` on the final archive. Signing the archive and feed may each prompt for Keychain access. `Verify.swift` checks both signatures using only the embedded public key. Back up the signing key securely outside the repository. Losing it breaks the update chain.
+3. Publish **both** `build/Dispatch-universal.zip` and `build/appcast.xml` on the same latest stable GitHub release, tagged with v followed by the short version. Re-sign after any change to either file.
+
+Forks should configure their own feed URL, signing key, bundle identifier and release URL before distribution.

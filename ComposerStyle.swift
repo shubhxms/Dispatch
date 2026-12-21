@@ -22,3 +22,14 @@ struct LaunchButton:ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
     }
 }
+
+struct SendStyle:ViewModifier {
+    let ember:Bool
+    func body(content:Content) -> some View {
+        if ember {
+            content.buttonStyle(LaunchButton())
+        } else {
+            content.buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+        }
+    }
+}
