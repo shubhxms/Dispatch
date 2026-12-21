@@ -9,7 +9,7 @@ build/artwork
 cp "Send with Dispatch.shortcut" "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/"
 for arch in arm64 x86_64; do
-  swiftc -module-cache-path build/cache -parse-as-library -Osize -target "$arch-apple-macos14.0" Dispatch.swift Telegram.swift Mark.swift ComposerStyle.swift -o "build/$arch"
+  swiftc -module-cache-path build/cache -parse-as-library -Osize -target "$arch-apple-macos14.0" Dispatch.swift Placement.swift Telegram.swift Mark.swift ComposerStyle.swift -o "build/$arch"
 done
 lipo -create build/arm64 build/x86_64 -output "$app/Contents/MacOS/Dispatch"
 codesign --force --options runtime --sign "${IDENTITY:--}" "$app"

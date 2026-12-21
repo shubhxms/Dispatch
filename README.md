@@ -19,6 +19,8 @@ Local builds use an ad hoc signature. macOS may block downloaded copies. If you 
 
 Use the gear to replace or disconnect a bot. Click the shortcut and press a letter or number with at least two modifiers. Escape cancels recording. The shortcut works while Dispatch is running.
 
+The global shortcut opens the composer on the screen under the pointer, including over full-screen apps. Clicking the menu bar icon opens it beneath the icon. Press Escape to dismiss it.
+
 ## Spotlight
 
 Open Dispatch settings and click **Add to Spotlight via Shortcuts**, then approve **Add Shortcut** in Shortcuts. Press Command + Space, search for **Send with Dispatch**, and press Return. The action opens Dispatch with your draft intact. Write your post and press Command + Return to publish. No token or message passes through Shortcuts. Opening Dispatch itself through Spotlight also opens the composer.

@@ -29,9 +29,20 @@ enum Vault {
     }
 }
 
-@MainActor final class Controller:NSObject, NSApplicationDelegate, ObservableObject {
+final class ComposerPanel:NSPanel {
+    override var canBecomeKey:Bool { true }
+    override var canBecomeMain:Bool { false }
+    override func cancelOperation(_ sender:Any?) { orderOut(nil) }
+}
+
+@MainActor final class Controller:NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-    let panel = NSPopover()
+    let panel = ComposerPanel(contentRect:NSRect(x:0,y:0,width:394,height:296),
+                              styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    private var anchor:NSPoint?
+    private var display:NSScreen?
+    private var preferredSize = NSSize(width:394,height:296)
+    var choosingPhoto = false
     var registration:EventHotKeyRef?
     @Published var connection:[String] = []
     @Published var settings = true
@@ -45,9 +56,21 @@ enum Vault {
         settings = connection.isEmpty
         item.button?.image = Mark.template
         item.button?.target = self
-        item.button?.action = #selector(toggle)
-        panel.behavior = .transient
-        panel.contentViewController = NSHostingController(rootView:Composer(app:self))
+        item.button?.action = #selector(menuClick)
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.canJoinAllApplications,.transient,.ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.delegate = self
+        let host = NSHostingController(rootView:Composer(app:self))
+        host.sizingOptions = [.intrinsicContentSize]
+        panel.contentViewController = host
+        resize(host.view.intrinsicContentSize)
+        NotificationCenter.default.addObserver(self,selector:#selector(displayChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         var spec = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(),{ _,_,ptr in
             guard let ptr else { return OSStatus(eventNotHandledErr) }
@@ -75,10 +98,35 @@ enum Vault {
         showComposer()
         return false
     }
-    func showComposer() {
-        if !panel.isShown { toggle() }
-        else { panel.contentViewController?.view.window?.makeKey(); focus += 1 }
+    func showComposer(fromMenu:Bool = false) {
+        guard !choosingPhoto else { return }
+        let pointer = NSEvent.mouseLocation
+        display = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
+        anchor = nil
+        if fromMenu, let button = item.button, let window = button.window {
+            let rect = window.convertToScreen(button.convert(button.bounds,to:nil))
+            if display?.frame.contains(NSPoint(x:rect.midX,y:rect.midY)) == true {
+                anchor = NSPoint(x:rect.midX,y:rect.minY)
+            } else { anchor = pointer }
+        }
+        resize(preferredSize)
+        panel.makeKeyAndOrderFront(nil)
+        focus += 1
     }
+    func resize(_ size:NSSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        preferredSize = size
+        guard let screen = display else { return }
+        let frame = Placement.frame(size:size,visible:screen.visibleFrame,anchor:anchor)
+        if panel.frame != frame { panel.setFrame(frame,display:true) }
+    }
+    @objc func displayChanged() {
+        if panel.isVisible && !choosingPhoto { showComposer() }
+    }
+    func windowDidResignKey(_ notification:Notification) {
+        if !choosingPhoto { stopRecording(); panel.orderOut(nil) }
+    }
+    @objc func menuClick() { toggle(fromMenu:true) }
     func bind(_ code:Int,_ mods:Int,_ label:String) {
         if shortcut == label { return }
         var next:EventHotKeyRef?
@@ -120,13 +168,10 @@ enum Vault {
             return nil
         }
     }
-    @objc func toggle() {
-        if panel.isShown { stopRecording(); panel.performClose(nil); return }
-        guard let b = item.button else { return }
-        NSApp.activate(ignoringOtherApps:true)
-        panel.show(relativeTo:b.bounds,of:b,preferredEdge:.minY)
-        panel.contentViewController?.view.window?.makeKey()
-        focus += 1
+    func toggle(fromMenu:Bool = false) {
+        guard !choosingPhoto else { return }
+        if panel.isVisible { stopRecording(); panel.orderOut(nil) }
+        else { showComposer(fromMenu:fromMenu) }
     }
 }
 
@@ -172,6 +217,14 @@ struct Composer:View {
         }
         .padding(16).frame(width:394).fixedSize(horizontal:false,vertical:true)
         .background(LinearGradient(colors:[Color.orange.opacity(theme == .dark ? 0.12 : 0.10),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
+        .background(GeometryReader { proxy in
+            Color.clear.onChange(of:proxy.size,initial:true) {
+                let size = proxy.size
+                DispatchQueue.main.async { app.resize(size) }
+            }
+        })
         .fontDesign(.rounded)
         .tint(.orange)
         .disabled(busy)
@@ -258,8 +311,8 @@ struct Composer:View {
                 Button {
                     let p = NSOpenPanel()
                     p.allowedContentTypes = [.image]
-                    app.panel.behavior = .applicationDefined
-                    defer { app.panel.behavior = .transient }
+                    app.choosingPhoto = true
+                    defer { app.choosingPhoto = false; app.panel.makeKeyAndOrderFront(nil) }
                     if p.runModal() == .OK, let url = p.url { attach(try? Data(contentsOf:url)) }
                 } label:{ Image(systemName:"photo.badge.plus").font(.title3) }.help("Choose an image")
                 Button { attach(NSImage(pasteboard:.general)?.tiffRepresentation) } label:{ Image(systemName:"doc.on.clipboard").font(.title3) }.help("Paste image from clipboard")
