@@ -242,7 +242,6 @@ struct Composer:View {
             if app.settings { setup } else { editor }
             if !app.warning.isEmpty { Text(app.warning).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             if !notice.isEmpty { Text(notice).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
-            if busy { ProgressView().controlSize(.small) }
         }
         .padding(16).frame(width:394).fixedSize(horizontal:false,vertical:true)
         .background(LinearGradient(colors:[Color.orange.opacity(ember ? (theme == .dark ? 0.12 : 0.10) : 0),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
@@ -282,7 +281,7 @@ struct Composer:View {
             SecureField("Bot token",text:$token)
             TextField("@channel or private channel ID (−100…)",text:$channel)
             Text("Saved in your Mac’s Keychain. Connecting won’t send a post.").font(.caption).foregroundStyle(.secondary)
-            Button("Verify and connect") {
+            Button {
                 run {
                     let target = channel.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:"−",with:"-")
                     let name = target.replacingOccurrences(of:"https://t.me/",with:"").trimmingCharacters(in:CharacterSet(charactersIn:"/"))
@@ -291,6 +290,9 @@ struct Composer:View {
                     app.connection = values
                     token = ""; channel = ""; app.settings = false; writing = true
                 }
+            } label: {
+                Text("Verify and connect").opacity(busy ? 0 : 1)
+                    .overlay { if busy { ProgressView().controlSize(.small) } }
             }.buttonStyle(.borderedProminent).disabled(token.isEmpty || channel.isEmpty)
             } else {
             HStack {
@@ -395,7 +397,16 @@ struct Composer:View {
                         draft = ""; photo = nil; sent = true; writing = true
                         NSAccessibility.post(element:app.panel.contentViewController!.view,notification:.announcementRequested,userInfo:[.announcement:"Sent to " + c[2],.priority:NSAccessibilityPriorityLevel.high.rawValue])
                     }
-                } label:{ HStack(spacing:6) { Text(busy ? "Sending…" : "Send"); Image(systemName:"arrow.up.right") } }
+                } label: {
+                    HStack(spacing:6) {
+                        Text("Send")
+                        Image(systemName:"arrow.up.right")
+                            .frame(width:16,height:16)
+                            .opacity(busy ? 0 : 1)
+                            .overlay { if busy { ProgressView().controlSize(.small) } }
+                    }
+                }
+                .accessibilityLabel(busy ? "Sending" : "Send")
                 .keyboardShortcut(.return,modifiers:.command).modifier(SendStyle(ember:ember)).help("Publish to channel (⌘Return)")
                 .disabled(remaining < 0 || (content.isEmpty && photo == nil))
             }.buttonStyle(.borderless)

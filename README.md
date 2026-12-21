@@ -46,7 +46,7 @@ With recent Xcode Command Line Tools installed, run `./build.sh` from the projec
 ### Maintainer release checklist
 
 1. Increment both version fields in Info.plist and run `./build.sh`. Keep the existing bundle ID, feed URL and update public key.
-2. Run `./sign-release.sh` on the final archive. Signing the archive and feed may each prompt for Keychain access. `Verify.swift` checks both signatures using only the embedded public key. Back up the signing key securely outside the repository. Losing it breaks the update chain.
+2. Run `./sign-release.sh` on the final archive. Sparkle signs the archive and feed together and may prompt for Keychain access. `Verify.swift` checks both signatures using only the embedded public key. Back up the signing key securely outside the repository. Losing it breaks the update chain.
 3. Publish **both** `build/Dispatch-universal.zip` and `build/appcast.xml` on the same latest stable GitHub release, tagged with v followed by the short version. Re-sign after any change to either file.
 
 Forks should configure their own feed URL, signing key, bundle identifier and release URL before distribution.
